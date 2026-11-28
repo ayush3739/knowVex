@@ -1,4 +1,5 @@
 
+
 from pydantic import SecretStr
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -93,6 +94,12 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str
 
+    # LangSmith Observability
+    langsmith_tracing: bool = False
+    langsmith_endpoint: str = "https://api.smith.langchain.com"
+    langsmith_api_key: Optional[str] = None
+    langsmith_project: str = "knowvex"
+
     model_config = SettingsConfigDict(
         env_file=ROOT_DIR / ".env",
         extra="ignore",
@@ -102,6 +109,7 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
 
 # Active provider — Groq first.
 # Fallback chain: Groq → Groq Secondary

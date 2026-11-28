@@ -12,15 +12,57 @@ Task-Specific Fallback Chains:
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 import json
 import logging
 from pathlib import Path
 import time
 from typing import AsyncGenerator
 
+try:
+    from langsmith import get_current_run_tree, traceable
+except ImportError:  # pragma: no cover
+    def traceable(*args, **kwargs):
+        def decorator(fn):
+            return fn
+        return decorator
+    def get_current_run_tree():
+        return None
+
 from backend.core.config import settings
 
 logger = logging.getLogger(__name__)
+_CURRENT_CALL_USAGE: ContextVar[dict | None] = ContextVar("_CURRENT_CALL_USAGE", default=None)
+
+
+def _set_call_usage(
+    model: str,
+    prompt_tokens: int | None = None,
+    completion_tokens: int | None = None,
+    total_tokens: int | None = None,
+) -> None:
+    if total_tokens is None and (prompt_tokens is not None or completion_tokens is not None):
+        total_tokens = (prompt_tokens or 0) + (completion_tokens or 0)
+    _CURRENT_CALL_USAGE.set({
+        "model": model,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens,
+    })
+
+
+def _extract_openai_text(resp, fallback_model: str, include_reasoning: bool = False) -> str:
+    usage = getattr(resp, "usage", None)
+    _set_call_usage(
+        model=getattr(resp, "model", None) or fallback_model,
+        prompt_tokens=getattr(usage, "prompt_tokens", None) if usage else None,
+        completion_tokens=getattr(usage, "completion_tokens", None) if usage else None,
+        total_tokens=getattr(usage, "total_tokens", None) if usage else None,
+    )
+    msg = resp.choices[0].message
+    if include_reasoning:
+        return msg.content or getattr(msg, "reasoning", "") or ""
+    return msg.content or ""
 
 # ---------------------------------------------------------------------------
 # Routing Configuration Loader
@@ -178,7 +220,7 @@ async def _try_groq_20b(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    return resp.choices[0].message.content or ""
+    return _extract_openai_text(resp, model)
 
 
 async def _try_groq_120b(messages: list[dict]) -> str:
@@ -193,7 +235,7 @@ async def _try_groq_120b(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    return resp.choices[0].message.content or ""
+    return _extract_openai_text(resp, model)
 
 
 async def _try_groq_qwen27b(messages: list[dict]) -> str:
@@ -208,7 +250,7 @@ async def _try_groq_qwen27b(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    return resp.choices[0].message.content or ""
+    return _extract_openai_text(resp, model)
 
 
 async def _try_groq_secondary(messages: list[dict]) -> str:
@@ -223,7 +265,7 @@ async def _try_groq_secondary(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    return resp.choices[0].message.content or ""
+    return _extract_openai_text(resp, model)
 
 
 async def _try_groq_third(messages: list[dict]) -> str:
@@ -238,7 +280,7 @@ async def _try_groq_third(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    return resp.choices[0].message.content or ""
+    return _extract_openai_text(resp, model)
 
 
 # Backward-compatibility aliases
@@ -266,6 +308,13 @@ async def _try_gemini(messages: list[dict]) -> str:
         if resp.status_code != 200:
             raise RuntimeError(f"Gemini API error {resp.status_code}: {resp.text}")
         data = resp.json()
+        usage = data.get("usageMetadata") or {}
+        _set_call_usage(
+            model=data.get("modelVersion") or model,
+            prompt_tokens=usage.get("promptTokenCount"),
+            completion_tokens=usage.get("candidatesTokenCount"),
+            total_tokens=usage.get("totalTokenCount"),
+        )
         return data["candidates"][0]["content"]["parts"][0]["text"]
 
 
@@ -299,6 +348,12 @@ async def _try_cohere(messages: list[dict]) -> str:
         if resp.status_code != 200:
             raise RuntimeError(f"Cohere API error {resp.status_code}: {resp.text}")
         data = resp.json()
+        tokens = (data.get("usage") or {}).get("tokens") or {}
+        _set_call_usage(
+            model=model,
+            prompt_tokens=tokens.get("input_tokens"),
+            completion_tokens=tokens.get("output_tokens"),
+        )
         return data["message"]["content"][0]["text"]
 
 
@@ -320,7 +375,7 @@ async def _try_cloudflare(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    return resp.choices[0].message.content or ""
+    return _extract_openai_text(resp, model)
 
 
 async def _try_gonka(messages: list[dict]) -> str:
@@ -338,7 +393,7 @@ async def _try_gonka(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    return resp.choices[0].message.content or ""
+    return _extract_openai_text(resp, model)
 
 
 async def _try_gonka_deepseek(messages: list[dict]) -> str:
@@ -356,7 +411,7 @@ async def _try_gonka_deepseek(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    return resp.choices[0].message.content or ""
+    return _extract_openai_text(resp, model)
 
 
 async def _try_gonka_glm(messages: list[dict]) -> str:
@@ -374,7 +429,7 @@ async def _try_gonka_glm(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    return resp.choices[0].message.content or ""
+    return _extract_openai_text(resp, model)
 
 
 async def get_gonka_bge_embeddings(texts: list[str]) -> list[list[float]]:
@@ -408,8 +463,7 @@ async def _try_kilo(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    msg = resp.choices[0].message
-    return msg.content or getattr(msg, "reasoning", "") or ""
+    return _extract_openai_text(resp, model, include_reasoning=True)
 
 
 async def _try_nvidia(messages: list[dict]) -> str:
@@ -427,7 +481,7 @@ async def _try_nvidia(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    return resp.choices[0].message.content or ""
+    return _extract_openai_text(resp, model)
 
 
 async def _try_openrouter(messages: list[dict]) -> str:
@@ -442,8 +496,7 @@ async def _try_openrouter(messages: list[dict]) -> str:
         messages=messages,
         stream=False,
     )
-    msg = resp.choices[0].message
-    return msg.content or getattr(msg, "reasoning", "") or ""
+    return _extract_openai_text(resp, model, include_reasoning=True)
 
 
 async def _try_ollama(messages: list[dict]) -> str:
@@ -452,6 +505,13 @@ async def _try_ollama(messages: list[dict]) -> str:
     model = _get_model_slug("ollama", settings.ollama_model)
     llm = ChatOllama(model=model, temperature=0)
     result = await llm.ainvoke(messages)
+    usage = getattr(result, "usage_metadata", None) or {}
+    _set_call_usage(
+        model=model,
+        prompt_tokens=usage.get("input_tokens"),
+        completion_tokens=usage.get("output_tokens"),
+        total_tokens=usage.get("total_tokens"),
+    )
     return result.content
 
 
@@ -613,6 +673,7 @@ class LLMProvider:
     # invoke  –  Task-Specific Chains + 0ms 429 Cooldown Skip
     # ------------------------------------------------------------------
 
+    @traceable(run_type="llm", name="LLMProvider.invoke")
     async def invoke(self, messages: list[dict], task: str = "general") -> str:
         """
         Execute prompt against the appropriate task chain with 0ms cooldown skipping.
@@ -655,8 +716,11 @@ class LLMProvider:
             max_retries = 1
             for attempt in range(1, max_retries + 1):
                 try:
+                    _CURRENT_CALL_USAGE.set(None)
                     result = await fn(messages)
                     elapsed_ms = round((time.perf_counter() - t_start) * 1000, 1)
+                    usage = _CURRENT_CALL_USAGE.get() or {}
+                    model_name = usage.get("model") or label
 
                     if label != ordered_chain[0][0]:
                         logger.warning(
@@ -664,14 +728,40 @@ class LLMProvider:
                             task, label, elapsed_ms, failover_count
                         )
 
-                    # Record live telemetry
+                    # Record live telemetry (with real provider model & token counts when available)
                     self.last_telemetry = {
                         "provider": label,
+                        "model": model_name,
                         "task": task,
                         "failover_count": failover_count,
                         "latency_ms": elapsed_ms,
+                        "prompt_tokens": usage.get("prompt_tokens"),
+                        "completion_tokens": usage.get("completion_tokens"),
+                        "total_tokens": usage.get("total_tokens"),
                     }
                     LLMProvider._global_last_telemetry = self.last_telemetry
+
+                    run_tree = get_current_run_tree()
+                    if run_tree is not None:
+                        run_tree.add_metadata({
+                            "ls_provider": label.split()[0].lower(),
+                            "ls_model_name": model_name,
+                            "provider_label": label,
+                            "task": task,
+                            "failover_count": failover_count,
+                        })
+                        p_tok = usage.get("prompt_tokens")
+                        c_tok = usage.get("completion_tokens")
+                        t_tok = usage.get("total_tokens")
+                        if p_tok is not None or c_tok is not None:
+                            run_tree.add_outputs({
+                                "usage_metadata": {
+                                    "input_tokens": p_tok or 0,
+                                    "output_tokens": c_tok or 0,
+                                    "total_tokens": t_tok if t_tok is not None else ((p_tok or 0) + (c_tok or 0)),
+                                }
+                            })
+
                     return result
 
                 except Exception as exc:

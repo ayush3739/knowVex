@@ -27,14 +27,14 @@
       { "id": "ollama", "label": "Ollama", "enabled": true }
     ],
     "general_chat": [
+      { "id": "groq_qwen27b", "label": "Groq Qwen 27B", "enabled": true },
+      { "id": "groq_20b", "label": "Groq GPT-OSS 20B", "enabled": true },
       { "id": "groq_120b", "label": "Groq GPT-OSS 120B", "enabled": true },
       { "id": "gemini_flash", "label": "Gemini Flash", "enabled": true },
       { "id": "gonka_deepseek", "label": "Gonka DeepSeek", "enabled": true },
       { "id": "gonka_minimax", "label": "Gonka MiniMax", "enabled": true },
       { "id": "gonka_glm", "label": "Gonka GLM", "enabled": true },
       { "id": "cohere_r", "label": "Cohere R+", "enabled": true },
-      { "id": "groq_20b", "label": "Groq GPT-OSS 20B", "enabled": true },
-      { "id": "groq_qwen27b", "label": "Groq Qwen 27B", "enabled": true },
       { "id": "cloudflare_3b", "label": "Cloudflare 3B", "enabled": true },
       { "id": "kilo_free", "label": "Kilo Free", "enabled": true },
       { "id": "groq_secondary", "label": "Groq Secondary (120B)", "enabled": true },

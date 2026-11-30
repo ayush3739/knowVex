@@ -12,6 +12,10 @@ from backend.models.schemas import ChatRequest
 from backend.api.deps import get_current_user
 from backend.services.quota_service import check_and_consume_quota, check_and_consume_research_quota
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/chat",)
 
 chat_service = ChatService()
@@ -24,6 +28,7 @@ async def chat(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    logger.info("[chat:request] session_id=%s mode=%s user_id=%d", session_id, request.mode, current_user.id)
     if request.mode == "research":
         await check_and_consume_research_quota(user=current_user, db=db)
     else:
@@ -45,6 +50,7 @@ async def chat(
                     "data": data,
                 }
         except Exception as stream_exc:
+            logger.exception("[chat:stream_error] session_id=%s", session_id)
             error_text = f"⚠️ Stream interrupted: {stream_exc}"
             try:
                 await session_service.add_message(

@@ -31,6 +31,9 @@ from backend.core.config import settings
 from backend.core.retriever import RetrievalQuery, Retriever
 from backend.services.llm_provider import LLMProvider
 import asyncio
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 llm = LLMProvider()
@@ -138,13 +141,10 @@ User Query: {original_query}"""
             keyword_query=original_query if isinstance(original_query, str) else original_query.original_query,
         )]
 
-    print(f"\n--- DEBUG check_decomposition ---")
-    print(f"Needs Decomposition: {result.get('needs_decomposition', False)}")
+    logger.debug("[retriever_subagent:decomposition] ---")
+    logger.debug("[retriever_subagent:decomposition] needs_decomposition=%s", result.get('needs_decomposition', False))
     for i, q in enumerate(queries):
-        print(f"Query {i+1} (docs={q.target_document_ids}):")
-        print(f"  Semantic: {q.semantic_query}")
-        print(f"  Keyword:  {q.keyword_query}")
-    print(f"---------------------------------\n")
+        logger.debug("[retriever_subagent:sub_query] idx=%d docs=%s semantic=%s keyword=%s", i+1, q.target_document_ids, q.semantic_query, q.keyword_query)
 
     return {
         "needs_decomposition": bool(result.get("needs_decomposition", False)),

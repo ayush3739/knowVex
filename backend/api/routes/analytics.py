@@ -4,6 +4,10 @@ from backend.api.deps import get_current_user, get_db
 from backend.models.models import User
 from backend.services.analytics_service import AnalyticsService
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 analytics_service = AnalyticsService()
 
@@ -20,4 +24,5 @@ async def get_activity(
         db=db,
         days=days,
     )
+    logger.debug("[analytics:activity_queried] user_id=%d days=%d", current_user.id, days)
     return {"activity": activity}

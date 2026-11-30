@@ -16,6 +16,9 @@ from backend.models.schemas import (
 from backend.core.config import settings
 from uuid import UUID
 from datetime import datetime, UTC
+import logging
+
+logger = logging.getLogger(__name__)
 
 class SessionService:
     """Manage chat sessions and history."""
@@ -33,6 +36,7 @@ class SessionService:
         await db.commit()
         await db.refresh(session)
 
+        logger.info("[session_service:created] session_id=%s user_id=%d", session.id, user_id)
         return SessionCreate(session_id=session.id)
         
     async def get_session(
@@ -82,6 +86,7 @@ class SessionService:
         await db.commit()
         await db.refresh(mess)
 
+        logger.debug("[session_service:message_added] session_id=%s role=%s", session_id, role)
         return MessageCreateResponse(status="message added", message_id=mess.id)
         
     async def get_messages(self, session_id: UUID, db: AsyncSession) -> MessageList:
@@ -274,6 +279,7 @@ class SessionService:
             )
         await db.delete(session)
         await db.commit()     
+        logger.info("[session_service:deleted] session_id=%s", session_id)
 
         return SessionDeleteResponse(status="deleted", session_id=session.id, session_name=session.title)
 

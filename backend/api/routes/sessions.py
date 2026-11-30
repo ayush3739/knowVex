@@ -20,6 +20,10 @@ from backend.models.schemas import (
     SessionRenameRequest
 )
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 _session_service = SessionService()
 
@@ -29,7 +33,9 @@ async def create_session(
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new chat session."""
-    return await _session_service.create_session(user_id=current_user.id, db=db)
+    result = await _session_service.create_session(user_id=current_user.id, db=db)
+    logger.info("[sessions:created] user_id=%d", current_user.id)
+    return result
 
 
 @router.get("/", response_model=SessionList)
@@ -74,6 +80,7 @@ async def delete_session(
     if not session or session.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
         
+    logger.info("[sessions:deleted] session_id=%s user_id=%d", session_id, current_user.id)
     return await _session_service.delete_session(session_id=session_id, db=db)
 
 
@@ -154,4 +161,5 @@ async def rename_session(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
         
     updated = await _session_service.rename_session(session_id=session_id, new_name=request.name, db=db)
+    logger.info("[sessions:renamed] session_id=%s name=%s", session_id, request.name)
     return {"status": "renamed", "session_id": str(session_id), "new_name": updated.title}

@@ -4,6 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import Depends, HTTPException, status
 
 from backend.models.models import User, UserRole, DataUsage, Document
+import logging
+
+logger = logging.getLogger(__name__)
 
 ROLE_QUOTA = {
     UserRole.USER: 10, 
@@ -93,6 +96,7 @@ async def check_and_consume_quota(user: User, db: AsyncSession) -> None:
 
     limit = ROLE_QUOTA.get(user.role)
     if limit is not None and current_count >= limit:
+        logger.warning("[quota:exhausted] user_id=%d used=%d limit=%d", user.id, current_count, limit)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
@@ -111,6 +115,7 @@ async def check_and_consume_quota(user: User, db: AsyncSession) -> None:
         usage = DataUsage(user_id=user.id, date=today_start, query_count=1)
         db.add(usage)
     await db.commit()
+    logger.debug("[quota:ok] user_id=%d used=%d limit=%d", user.id, current_count + 1, limit or -1)
 
 
 async def check_document_upload_quota(user: User, db: AsyncSession) -> None:
@@ -150,6 +155,7 @@ async def  check_and_consume_research_quota(user:User,db : AsyncSession) -> None
     current_count = usage.research_count if usage else 0
 
     if limit is not None and current_count >= limit:
+        logger.warning("[quota:research_exhausted] user_id=%d used=%d limit=%d", user.id, current_count, limit)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={

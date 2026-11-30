@@ -18,6 +18,9 @@ from backend.core.config import settings
 from backend.core.utils import simple_tokenize
 from backend.models.models import Chunk
 from rank_bm25 import BM25Okapi
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class Indexer:
@@ -70,7 +73,7 @@ class Indexer:
             # Guard against huge files to avoid huge billing or OOM
             if len(chunks) > 10000:
                 raise ValueError("Document too large (exceeded 10,000 chunks limit).")
-            print(f"Total chunks created: {len(chunks)}")
+            logger.info("[indexer:chunks_created] count=%d document_id=%d", len(chunks), self.document_id)
 
             # Stamp deterministic chunk_id on each chunk
             for chunk in chunks:
@@ -120,7 +123,7 @@ class Indexer:
                 doc.status = "indexed"
                 
             await self.db.commit()
-            print(f"[OK] {len(rows)} chunks committed to DB for document_id={self.document_id}")
+            logger.info("[indexer:committed] chunks=%d document_id=%d", len(rows), self.document_id)
 
         except Exception as e:
             await self.db.rollback()
@@ -145,9 +148,9 @@ class Indexer:
             path = f"data/bm25/{self.document_public_id}_bm25.pkl"
             with open(path, "wb") as f:
                 pickle.dump({"bm25": bm25, "meta": meta}, f)
-            print(f"✓ BM25 persisted → {path}")
+            logger.info("[indexer:bm25_persisted] path=%s", path)
         except Exception as e:
-            print(f"Warning: BM25 persist failed: {e}")
+            logger.warning("[indexer:bm25_persist_failed] error=%s", e)
 
     def make_chunk_id(self, text: str, page_label: str, source: str) -> str:
         h = hashlib.sha256(

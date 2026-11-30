@@ -13,6 +13,9 @@ from backend.services.security import (
     decode_token,
     hash_reset_token,
 )
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def _decode_refresh_payload(refresh_token: str) -> dict:
@@ -70,6 +73,7 @@ async def persist_refresh_token(db: AsyncSession, user_id: int, refresh_token: s
         db.add(refresh_entry)
         await db.commit()
         await db.refresh(refresh_entry)
+        logger.debug("[auth_service:refresh_persisted] user_id=%d", user_id)
         return refresh_entry
     except Exception:
         await db.rollback()
@@ -113,6 +117,7 @@ async def revoke_refresh_token(db: AsyncSession, refresh_token: str) -> None:
     try:
         await db.delete(refresh_entry)
         await db.commit()
+        logger.info("[auth_service:refresh_revoked] user_id=%d", refresh_entry.user_id)
     except Exception:
         await db.rollback()
         raise
@@ -215,6 +220,7 @@ async def rotate_refresh_token(db: AsyncSession, old_refresh_token: str) -> tupl
         await db.rollback()
         raise
 
+    logger.debug("[auth_service:refresh_rotated] user_id=%d", user.id)
     access_token = create_access_token(user.id, user.role.value)
     return access_token, new_refresh_token
 
@@ -255,6 +261,7 @@ async def verify_email(db: AsyncSession, verification_token: str) -> None:
             )
         )
         await db.commit()
+        logger.info("[auth_service:email_verified] user_id=%d", user.id)
     except Exception:
         await db.rollback()
         raise

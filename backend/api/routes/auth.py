@@ -62,6 +62,10 @@ from backend.services.security import (
 )
 from backend.services.email_service import send_reset_email,send_verification_email
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 router = APIRouter()
 
@@ -119,6 +123,7 @@ async def register(user: UserRegister,db: Annotated[AsyncSession, Depends(get_db
         db.add(new_user)
         await db.commit()
         await db.refresh(new_user)
+        logger.info("[auth:register] user_id=%d", new_user.id)
     except Exception:
         await db.rollback()
         raise
@@ -141,6 +146,7 @@ async def register(user: UserRegister,db: Annotated[AsyncSession, Depends(get_db
             username=new_user.name,
         )
     except Exception:
+        logger.exception("[auth:register_email_failed] user_id=%d", new_user.id)
         await db.rollback()
         await db.execute(delete(UserToken).where(UserToken.token_hash == hashed_token))
         await db.execute(delete(User).where(User.id == new_user.id))
@@ -178,6 +184,7 @@ async def login(
             detail="Email not verified. Please check your inbox.",
         )
     if not verify_password(form_data.password, user.password_hash):
+        logger.warning("[auth:login_failed] user_id=%d reason=bad_password", user.id)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -186,6 +193,7 @@ async def login(
     
     access_token = create_access_token(user.id, user.role.value)
     refresh_token = create_refresh_token(user.id)
+    logger.info("[auth:login] user_id=%d", user.id)
 
     # Persist this login's refresh token as a separate session entry.
     try:
@@ -215,6 +223,7 @@ async def logout(
         await revoke_refresh_token(db, token_to_use)
 
     clear_refresh_cookie(response)
+    logger.info("[auth:logout]")
     return {"message": "Successfully logged out."}
 
 
@@ -405,8 +414,7 @@ async def github_callback(
             status_code=status.HTTP_302_FOUND,
         )
     except Exception as e:
-        import traceback
-        traceback.print_exc()
+        logger.exception("[auth:github_callback_error]")
         msg = quote_plus(f"An unexpected error occurred during GitHub login: {str(e)}")
         return RedirectResponse(
             url=f"{settings.FRONTEND_URL}/#/auth?oauth_error=github_failed&message={msg}",
@@ -456,8 +464,7 @@ async def google_callback(
             status_code=status.HTTP_302_FOUND,
         )
     except Exception as e:
-        import traceback
-        traceback.print_exc()
+        logger.exception("[auth:google_callback_error]")
         # Fallback for unexpected errors
         msg = quote_plus(f"An unexpected error occurred during Google login: {str(e)}")
         return RedirectResponse(

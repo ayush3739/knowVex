@@ -12,16 +12,15 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 
+from backend.core.logging_config import setup_logging
 from backend.core.config import settings
 from backend.db.base import engine, get_db
 
 # Import routers
 from backend.api.routes import chat, documents, research, feedback, auth, user, sessions, analytics, admin
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
-)
+# Initialize structured logging (replaces basicConfig)
+setup_logging()
 logger = logging.getLogger(__name__)
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -49,6 +48,10 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="KnowVex API", version="2.0.0", lifespan=lifespan)
+
+# Request logging middleware (must be added before CORS/TrustedHost so it wraps them)
+from backend.api.middleware import RequestLoggingMiddleware
+app.add_middleware(RequestLoggingMiddleware)
 
 app.add_middleware(
     TrustedHostMiddleware,

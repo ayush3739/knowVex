@@ -15,6 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.api.deps import get_current_user, get_db
 from backend.core.rbac import require_admin
 from backend.models.models import User, UserRole, Document, DataUsage, UpgradeRequest
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -269,6 +272,7 @@ async def update_user_role(
 
     await db.commit()
     await db.refresh(target_user)
+    logger.info("[admin:role_changed] user_id=%d new_role=%s by_admin=%d", user_id, clean_role, admin_user.id)
 
     # Document & Query counts for response
     doc_count_res = await db.execute(
@@ -368,6 +372,7 @@ async def approve_upgrade_request(
     req.updated_at = datetime.now(UTC)
 
     await db.commit()
+    logger.info("[admin:upgrade_approved] request_id=%d user_id=%d by_admin=%d", request_id, target_user.id, admin_user.id)
 
     return {
         "message": f"Upgrade request approved. User {target_user.email} is now Pro.",
@@ -397,5 +402,6 @@ async def reject_upgrade_request(
     req.status = "rejected"
     req.updated_at = datetime.now(UTC)
     await db.commit()
+    logger.info("[admin:upgrade_rejected] request_id=%d by_admin=%d", request_id, admin_user.id)
 
     return {"message": "Upgrade request rejected.", "status": "rejected"}

@@ -51,7 +51,6 @@ class RetrievalQuery(BaseModel):
     keyword_query: str
     target_document_ids: list[int] | None = None
 
-t0 = time.perf_counter()
 class Retriever():
     def __init__(self, document_ids: list[int], db: AsyncSession, db_lock: asyncio.Lock | None = None):
         try:
@@ -178,13 +177,13 @@ class Retriever():
                         self.bm25_meta.extend(meta)
                         self.bm25_texts.extend([m.get("page_content", "") for m in meta])
                 else:
-                    print(f"can't load the bm25 for document {doc.id} at {bm25_file}")
+                    logger.warning("[retriever:bm25_missing] document_id=%d path=%s", doc.id, bm25_file)
             
             if self.bm25_texts:
                 tokenized_corpus = [simple_tokenize(doc) for doc in self.bm25_texts]
                 self.bm25 = BM25Okapi(tokenized_corpus)
         except Exception as e:
-            print(f"Failed to load BM25 from DB paths: {e}")
+            logger.warning("[retriever:bm25_load_failed] error=%s", e)
 
 
 
@@ -209,7 +208,7 @@ class Retriever():
             t0 = time.perf_counter()
             if query_embedding is None:
                 query_embedding = await self.embedding_model.aembed_query(semantic_query)
-            print("Embedding:", time.perf_counter() - t0)
+            logger.debug("[retriever:timing] embedding=%.3fs", time.perf_counter() - t0)
 
             t1 = time.perf_counter()
             class _DocLike:
@@ -256,9 +255,8 @@ class Retriever():
                     "[retriever:vector_search_error] document_count=%s",
                     len(self.document_ids),
                 )
-                print(f"Vector search failed: {e}")
                 vector_results = []
-            print("Vector Search:", time.perf_counter() - t1)
+            logger.debug("[retriever:timing] vector_search=%.3fs", time.perf_counter() - t1)
             t2 = time.perf_counter()
             # BM25 retrieval continues here...
             bm25_results = []
@@ -290,7 +288,7 @@ class Retriever():
             except Exception:
                 bm25_results = []
 
-            print("BM25:", time.perf_counter() - t2)
+            logger.debug("[retriever:timing] bm25=%.3fs", time.perf_counter() - t2)
 
             merged_results = self.reciprocal_rank_fusion(vector_results, bm25_results)
             
@@ -302,11 +300,9 @@ class Retriever():
                 ranked_chunks, max_score = await self.rerank_(semantic_query, top_for_rerank, top_n=effective_top_n)
                 chunks_for_context = ranked_chunks
             except Exception as e:
-                import traceback
-                print(f"Reranker failed: {e}")
-                print(traceback.format_exc())
+                logger.warning("[retriever:reranker_failed] error=%s", e, exc_info=True)
                 chunks_for_context = top_for_rerank[:effective_top_n]
-            print("Rerank:", time.perf_counter() - t3)
+            logger.debug("[retriever:timing] rerank=%.3fs", time.perf_counter() - t3)
 
             # Build structured chunk list for output
             structured_chunks = []
@@ -345,7 +341,7 @@ class Retriever():
                 len(merged_results),
                 len(structured_chunks),
             )
-            print("Total:", time.perf_counter() - t0)
+            logger.debug("[retriever:timing] total=%.3fs", time.perf_counter() - t0)
             return result_payload
         except Exception as e:
             raise RuntimeError(f"Retrieval failed: {str(e)}")
@@ -357,7 +353,7 @@ class Retriever():
         passages = [c.page_content for c in chunks]
         
         if not settings.jina_key:
-            print("Warning: JINA_KEY not set. Skipping reranker.")
+            logger.warning("[retriever:reranker_skipped] reason=JINA_KEY not set")
             return chunks[:top_n], 0.0
 
         import httpx
@@ -381,7 +377,7 @@ class Retriever():
             data = resp.json()
             results = data.get("results", [])
         except Exception as e:
-            print(f"Jina API failed: {e}")
+            logger.warning("[retriever:jina_rerank_failed] error=%s", e)
             return chunks[:top_n], 0.0
         
         if not results:

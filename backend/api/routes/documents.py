@@ -28,6 +28,10 @@ from backend.models import models
 from backend.services.session_service import SessionService
 from backend.services.quota_service import validate_document_pages, ROLE_DOCUMENT_LIMITS
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 # Lightweight in-memory job tracker (replace with Redis/DB for production)
@@ -78,6 +82,7 @@ async def _run_index_job_async(job_id: str, document_id: int,document_public_id 
     """
     try:
         _INDEX_JOBS[job_id]["status"] = "running"
+        logger.info("[documents:index_start] job_id=%s document_id=%d", job_id, document_id)
 
         async with AsyncSessionLocal() as db:
             await Indexer(
@@ -91,8 +96,10 @@ async def _run_index_job_async(job_id: str, document_id: int,document_public_id 
             pass
 
         _INDEX_JOBS[job_id]["status"] = "completed"
+        logger.info("[documents:index_done] job_id=%s document_id=%d", job_id, document_id)
 
     except Exception as exc:
+        logger.exception("[documents:index_failed] job_id=%s document_id=%d", job_id, document_id)
         _INDEX_JOBS[job_id]["status"] = "failed"
         _INDEX_JOBS[job_id]["error"] = str(exc)
         # Mark document as failed in DB
@@ -201,6 +208,7 @@ async def upload_document(
     public_id = uuid4().hex
     saved_path = upload_dir / f"{public_id}{ext}"
     saved_path.write_bytes(contents)
+    logger.info("[documents:upload] user_id=%d filename=%s size_kb=%d ext=%s", current_user.id, safe_name, len(contents) // 1024, ext)
 
     # 8. Dry-run parser check to identify unreadable/corrupted files upfront
     if ext == ".docx":
@@ -330,6 +338,7 @@ async def list_documents(
         ])
 
     except Exception as exc:
+        logger.exception("[documents:list_failed] user_id=%d", current_user.id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"Postgres unavailable: {exc}",
@@ -363,6 +372,7 @@ async def delete_document(
     
     await db.delete(doc)
     await db.commit()
+    logger.info("[documents:deleted] public_id=%s user_id=%d", public_id, current_user.id)
     
     # Clean up physical files
     if file_path and os.path.exists(file_path):

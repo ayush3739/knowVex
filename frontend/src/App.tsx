@@ -20,6 +20,7 @@ import { useStore } from "./store/useStore";
 
 const LandingPage = React.lazy(() => import("./landing/page"));
 const ArchitecturePage = React.lazy(() => import("./landing/ArchitecturePage"));
+const PrivacyPolicyPage = React.lazy(() => import("./landing/PrivacyPolicyPage"));
 
 export default function App() {
   const queryClient = useQueryClient();
@@ -305,7 +306,7 @@ export default function App() {
         } else {
           setActiveConvId("");
         }
-      } else if (route === "" || route === "architecture" || route === "login" || route === "signup") {
+      } else if (route === "" || route === "architecture" || route === "privacy" || route === "login" || route === "signup") {
         // Root / public routes
       } else {
         setCurrentTab("not_found");
@@ -423,10 +424,11 @@ export default function App() {
   }
 
   const isArchitecture = pathname === "/architecture" || hash === "#/architecture";
+  const isPrivacy = pathname === "/privacy" || hash === "#/privacy";
   const isRateLimit = pathname === "/rate-limit" || hash === "#/rate-limit" || currentTab === "rate_limit";
   const isServerError = pathname === "/500" || hash === "#/500" || currentTab === "server_error";
   const isNotFound = pathname === "/404" || hash === "#/404" || currentTab === "not_found";
-  const isLanding = pathname === "/" && !isArchitecture && !isRateLimit && !isServerError && !isNotFound;
+  const isLanding = pathname === "/" && !isArchitecture && !isPrivacy && !isRateLimit && !isServerError && !isNotFound;
 
   if (isRateLimit) {
     return <RateLimitView />;
@@ -444,6 +446,14 @@ export default function App() {
     return (
       <React.Suspense fallback={<div className="min-h-screen bg-[#020617] flex items-center justify-center" />}>
         <ArchitecturePage />
+      </React.Suspense>
+    );
+  }
+
+  if (isPrivacy) {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#020617] flex items-center justify-center" />}>
+        <PrivacyPolicyPage />
       </React.Suspense>
     );
   }

@@ -13,6 +13,9 @@ export default function Navbar() {
 
   const isArchitecture = typeof window !== 'undefined' && 
     (window.location.pathname === '/architecture' || window.location.hash.includes('architecture'))
+  const isPrivacy = typeof window !== 'undefined' &&
+    (window.location.pathname === '/privacy' || window.location.hash.includes('privacy'))
+  const isSubPage = isArchitecture || isPrivacy
 
   const toggleTheme = () => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark'
@@ -60,7 +63,7 @@ export default function Navbar() {
   }
 
   const navLinks = [
-    ...(isArchitecture ? [{ label: 'Home', href: '/' }] : []),
+    ...(isSubPage ? [{ label: 'Home', href: '/' }] : []),
     { label: 'How it works', href: '#how-it-works' },
     { label: 'Metrics', href: '#metrics' },
     { label: 'Architecture', href: '/architecture' },
@@ -72,7 +75,7 @@ export default function Navbar() {
       role="navigation"
       aria-label="Main navigation"
       className={`fixed top-0 left-0 right-0 z-50 transition-colors duration-150 border-b ${
-        scrolled || isArchitecture
+        scrolled || isSubPage
           ? 'border-border bg-background/90 backdrop-blur-md'
           : 'border-transparent bg-transparent'
       }`}

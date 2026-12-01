@@ -100,6 +100,15 @@ export default function Footer() {
                     Chat workspace
                   </a>
                 </li>
+                <li>
+                  <a
+                    href="/privacy"
+                    onClick={(e) => handleNavClick(e, '/privacy')}
+                    className="text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                  >
+                    Privacy Policy
+                  </a>
+                </li>
               </ul>
             </div>
 
@@ -137,10 +146,17 @@ export default function Footer() {
 
       {/* Bottom copyright bar */}
       <div className="relative z-10 border-t border-border bg-surface-container-low">
-        <div className="mx-auto flex max-w-7xl items-center justify-center px-6 py-6">
+        <div className="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-2 px-6 py-6">
           <p className="text-xs text-muted-foreground">
             KnowVex: Ayush Maurya ({new Date().getFullYear()})
           </p>
+          <a
+            href="/privacy"
+            onClick={(e) => handleNavClick(e, '/privacy')}
+            className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Privacy &amp; Data Policy
+          </a>
         </div>
       </div>
     </footer>

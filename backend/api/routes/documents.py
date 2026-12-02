@@ -10,6 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi.responses import StreamingResponse
 import docx
 from pypdf import PdfReader
+import redis.asyncio as aioredis
+from arq import create_pool
+from arq.connections import ArqRedis, RedisSettings
 
 
 from backend.db.base import get_db, AsyncSessionLocal
@@ -34,8 +37,51 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# Lightweight in-memory job tracker (replace with Redis/DB for production)
+# Redis + ARQ job queue configuration (with local in-memory fallback if Redis is unreachable)
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+_JOB_KEY_PREFIX = "knowvex:index_job:"
+_JOB_TTL_SECONDS = 86400
 _INDEX_JOBS: dict[str, dict] = {}
+_redis_client: aioredis.Redis | None = None
+_arq_pool: ArqRedis | None = None
+
+
+def _get_redis_settings() -> RedisSettings:
+    return RedisSettings.from_dsn(REDIS_URL)
+
+
+def _get_redis_client() -> aioredis.Redis:
+    global _redis_client
+    if _redis_client is None:
+        _redis_client = aioredis.from_url(REDIS_URL, decode_responses=True)
+    return _redis_client
+
+
+async def _get_arq_pool() -> ArqRedis:
+    global _arq_pool
+    if _arq_pool is None:
+        _arq_pool = await create_pool(_get_redis_settings())
+    return _arq_pool
+
+
+async def _set_job_state(job_id: str, payload: dict) -> None:
+    _INDEX_JOBS[job_id] = payload
+    try:
+        client = _get_redis_client()
+        await client.set(f"{_JOB_KEY_PREFIX}{job_id}", json.dumps(payload), ex=_JOB_TTL_SECONDS)
+    except Exception as exc:
+        logger.warning("[documents:redis_state_write_failed] job_id=%s error=%s", job_id, exc)
+
+
+async def _get_job_state(job_id: str) -> dict | None:
+    try:
+        client = _get_redis_client()
+        raw = await client.get(f"{_JOB_KEY_PREFIX}{job_id}")
+        if raw:
+            return json.loads(raw)
+    except Exception as exc:
+        logger.warning("[documents:redis_state_read_failed] job_id=%s error=%s", job_id, exc)
+    return _INDEX_JOBS.get(job_id)
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md", ".docx"}
 REJECTED_EXTENSIONS_WITH_HELP = {
@@ -72,36 +118,39 @@ def verify_magic_bytes(contents: bytes, ext: str) -> bool:
 
 
 
-# ── Background job ────────────────────────────────────────────────────────────
+# ── Background job (ARQ worker + local fallback) ──────────────────────────────
 
-async def _run_index_job_async(job_id: str, document_id: int,document_public_id :int, file_path: str) -> None:
+async def _execute_index_job(
+    job_id: str,
+    document_id: int,
+    document_public_id: str,
+    file_path: str,
+) -> None:
     """
-    Runs as an asyncio task on the main event loop.
-    Gets its own AsyncSession — never shares the request session.
+    Execute document indexing in an isolated AsyncSession.
     CPU-bound steps inside Indexer.index() are offloaded via asyncio.to_thread.
     """
-    try:
-        _INDEX_JOBS[job_id]["status"] = "running"
-        logger.info("[documents:index_start] job_id=%s document_id=%d", job_id, document_id)
+    existing = await _get_job_state(job_id) or {"document_id": document_id}
+    await _set_job_state(job_id, {**existing, "status": "running"})
+    logger.info("[documents:index_start] job_id=%s document_id=%d", job_id, document_id)
 
+    try:
         async with AsyncSessionLocal() as db:
             await Indexer(
                 file_path=file_path,
                 db_session=db,
                 document_id=document_id,
-                document_public_id = document_public_id
+                document_public_id=document_public_id,
             ).index()
 
-            # Redundant status and chunk count update is now handled within Indexer.index()
-            pass
-
-        _INDEX_JOBS[job_id]["status"] = "completed"
+        current = await _get_job_state(job_id) or existing
+        await _set_job_state(job_id, {**current, "status": "completed"})
         logger.info("[documents:index_done] job_id=%s document_id=%d", job_id, document_id)
 
     except Exception as exc:
         logger.exception("[documents:index_failed] job_id=%s document_id=%d", job_id, document_id)
-        _INDEX_JOBS[job_id]["status"] = "failed"
-        _INDEX_JOBS[job_id]["error"] = str(exc)
+        current = await _get_job_state(job_id) or existing
+        await _set_job_state(job_id, {**current, "status": "failed", "error": str(exc)})
         # Mark document as failed in DB
         try:
             async with AsyncSessionLocal() as db:
@@ -114,6 +163,25 @@ async def _run_index_job_async(job_id: str, document_id: int,document_public_id 
                     await db.commit()
         except Exception:
             pass
+
+
+async def run_index_job(
+    ctx: dict,
+    job_id: str,
+    document_id: int,
+    document_public_id: str,
+    file_path: str,
+) -> None:
+    """ARQ Redis worker task entrypoint."""
+    await _execute_index_job(job_id, document_id, document_public_id, file_path)
+
+
+class WorkerSettings:
+    """ARQ worker settings: run with `uv run arq backend.api.routes.documents.WorkerSettings`."""
+    functions = [run_index_job]
+    redis_settings = _get_redis_settings()
+    max_jobs = 4
+    job_timeout = 600
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -270,17 +338,37 @@ async def upload_document(
         await session_service.link_document_to_session(session_id=session_id, document_id=doc.id, db=db)
 
     job_id = uuid4().hex
-    _INDEX_JOBS[job_id] = {
-        "status": "queued",
-        "document_id": doc.id,
-        "filename": safe_name,
-        "path": str(saved_path),
-    }
-
-    # Schedule as a real async task — does not block the response
-    asyncio.create_task(
-        _run_index_job_async(job_id, doc.id,doc.public_id, str(saved_path))
+    await _set_job_state(
+        job_id,
+        {
+            "status": "queued",
+            "document_id": doc.id,
+            "filename": safe_name,
+            "path": str(saved_path),
+        },
     )
+
+    # Enqueue on Redis via ARQ; fall back to local asyncio task if Redis is unreachable
+    try:
+        pool = await _get_arq_pool()
+        await pool.enqueue_job(
+            "run_index_job",
+            job_id,
+            doc.id,
+            doc.public_id,
+            str(saved_path),
+            _job_id=job_id,
+        )
+        logger.info("[documents:redis_enqueued] job_id=%s document_id=%d", job_id, doc.id)
+    except Exception as exc:
+        logger.warning(
+            "[documents:redis_unavailable] job_id=%s error=%s — falling back to asyncio task",
+            job_id,
+            exc,
+        )
+        asyncio.create_task(
+            _execute_index_job(job_id, doc.id, doc.public_id, str(saved_path))
+        )
 
     return {
         "status": "queued",
@@ -422,7 +510,7 @@ async def get_indexing_status(job_id: str):
     """Stream indexing job progress via Server-Sent Events."""
     async def event_generator():
         while True:
-            job = _INDEX_JOBS.get(job_id)
+            job = await _get_job_state(job_id)
             if not job:
                 yield f"data: {json.dumps({'status': 'failed', 'error': 'Job not found'})}\n\n"
                 break

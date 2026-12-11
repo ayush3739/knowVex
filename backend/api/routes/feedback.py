@@ -7,7 +7,7 @@ from backend.db.base import get_db
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.api.deps import get_current_user
+from backend.api.deps import TokenUser, get_token_user
 
 router = APIRouter(prefix="/feedback")
 
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/feedback")
 async def submit_feedback(
     request: FeedbackRequest, 
     db : Annotated[AsyncSession,Depends(get_db)],
-    current_user = Depends(get_current_user)
+    current_user: TokenUser = Depends(get_token_user)
 ):
     """Submit feedback on an answer."""
     feedback = models.Feedback(

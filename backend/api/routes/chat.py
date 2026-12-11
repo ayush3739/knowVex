@@ -9,7 +9,7 @@ from backend.db.base import get_db
 from backend.services.chat_service import ChatService
 from backend.services.session_service import SessionService
 from backend.models.schemas import ChatRequest
-from backend.api.deps import get_current_user
+from backend.api.deps import TokenUser, get_token_user
 from backend.services.quota_service import check_and_consume_quota, check_and_consume_research_quota
 
 import logging
@@ -26,7 +26,7 @@ async def chat(
     session_id: UUID,
     request: ChatRequest,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
 ):
     logger.info("[chat:request] session_id=%s mode=%s user_id=%d", session_id, request.mode, current_user.id)
     if request.mode == "research":

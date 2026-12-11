@@ -16,7 +16,7 @@ from arq.connections import ArqRedis, RedisSettings
 
 
 from backend.db.base import get_db, AsyncSessionLocal
-from backend.api.deps import get_current_user,require_document_quota
+from backend.api.deps import TokenUser, get_token_user, require_document_quota
 from backend.core.config import settings
 from backend.core.indexer import Indexer
 from backend.core.retriever import Retriever
@@ -189,7 +189,7 @@ class WorkerSettings:
 @router.post("/documents/upload", response_model=DocumentUploadResponse)
 async def upload_document(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: models.User = Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
     file: UploadFile = File(...),
     session_id: UUID | None = Form(None),
     _= Depends(require_document_quota)
@@ -380,7 +380,7 @@ async def upload_document(
 
 @router.get("/documents/quota", summary="Check document upload quota status")
 async def get_document_quota(
-    current_user: models.User = Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Returns the user's active document count, limit, and whether they can upload more."""
@@ -407,7 +407,7 @@ async def get_document_quota(
 @router.get("/documents/all", response_model=DocumentListResponse)
 async def list_documents(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: models.User = Depends(get_current_user)
+    current_user: TokenUser = Depends(get_token_user)
 ):
     """List all indexed documents."""
     try:
@@ -437,7 +437,7 @@ async def list_documents(
 async def delete_document(
     public_id: str, 
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: models.User = Depends(get_current_user)
+    current_user: TokenUser = Depends(get_token_user)
 ):
     """Delete a document and its chunks."""
     result = await db.execute(

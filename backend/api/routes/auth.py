@@ -123,7 +123,7 @@ async def register(user: UserRegister,db: Annotated[AsyncSession, Depends(get_db
         db.add(new_user)
         await db.commit()
         await db.refresh(new_user)
-        logger.info("[auth:register] user_id=%d", new_user.id)
+        logger.info("[auth:register] user_id=%s", new_user.id)
     except Exception:
         await db.rollback()
         raise
@@ -146,7 +146,7 @@ async def register(user: UserRegister,db: Annotated[AsyncSession, Depends(get_db
             username=new_user.name,
         )
     except Exception:
-        logger.exception("[auth:register_email_failed] user_id=%d", new_user.id)
+        logger.exception("[auth:register_email_failed] user_id=%s", new_user.id)
         await db.rollback()
         await db.execute(delete(UserToken).where(UserToken.token_hash == hashed_token))
         await db.execute(delete(User).where(User.id == new_user.id))

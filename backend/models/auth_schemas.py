@@ -12,6 +12,8 @@ from typing import Optional
 from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field
 
+from backend.models.models import UserRole
+
 
 # ---------------------------------------------------------------------------
 # Register / Login
@@ -37,6 +39,15 @@ class TokenResponse(BaseModel):
     access_token: str
     refresh_token: Optional[str] = None
     token_type: str = "bearer"
+
+
+class TokenUser(BaseModel):
+    """Stateless user principal extracted from a verified access JWT."""
+
+    id: int
+    role: UserRole
+
+    model_config = {"frozen": True}
 
 
 class UserResponse(BaseModel):

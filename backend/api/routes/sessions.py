@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 from sqlalchemy import select
-from backend.api.deps import get_current_user, get_db
-from backend.models.models import User,Document
+from backend.api.deps import TokenUser, get_token_user, get_db
+from backend.models.models import Document
 from backend.services.session_service import SessionService
 from backend.models.schemas import (
     SessionCreate,
@@ -29,7 +29,7 @@ _session_service = SessionService()
 
 @router.post("/", response_model=SessionCreate, status_code=status.HTTP_201_CREATED)
 async def create_session(
-    current_user: User = Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new chat session."""
@@ -42,7 +42,7 @@ async def create_session(
 async def list_sessions(
     limit: int | None = None,
     offset: int | None = None,
-    current_user: User = Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
     db: AsyncSession = Depends(get_db)
 ):
     """List all sessions for the current user in recent order with optional pagination."""
@@ -57,7 +57,7 @@ async def list_sessions(
 @router.get("/{session_id}/history", response_model=MessageList)
 async def get_session_history(
     session_id: UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Get the full message history for a specific session."""
@@ -72,7 +72,7 @@ async def get_session_history(
 @router.delete("/{session_id}", response_model=SessionDeleteResponse)
 async def delete_session(
     session_id: UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a specific session."""
@@ -87,7 +87,7 @@ async def delete_session(
 @router.get("/{session_id}/documents", response_model=DocumentListResponse)
 async def get_session_documents(
     session_id: UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Get all documents linked to a specific session."""
@@ -102,7 +102,7 @@ async def get_session_documents(
 async def link_document_to_session(
     session_id: UUID,
     document_public_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Explicitly link an existing document to a session using its public ID."""
@@ -128,7 +128,7 @@ async def link_document_to_session(
 async def unlink_document_from_session(
     session_id: UUID,
     document_public_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Explicitly unlink an existing document from a session using its public ID."""
@@ -152,7 +152,7 @@ async def unlink_document_from_session(
 async def rename_session(
     session_id: UUID,
     request: SessionRenameRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: TokenUser = Depends(get_token_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Rename a specific chat session."""

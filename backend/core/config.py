@@ -72,8 +72,8 @@ class Settings(BaseSettings):
     llm_context_chunks: int = 10    # Chunks to give to the LLM
     history_message_limit: int = 10  # Previous messages sent to agent prompts
     confidence_threshold: float = 0.3
-    chunk_size: int = 600
-    chunk_overlap: int = 150
+    chunk_size: int = 250     # Tokens per chunk (tiktoken cl100k_base)
+    chunk_overlap: int = 40    # Token overlap between chunks
 
     #Document Upload limits
     # ROLE_DOCUMENT_LIMITS: {

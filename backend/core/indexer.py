@@ -63,10 +63,11 @@ class Indexer:
             else:
                 raise ValueError(f"Unsupported file format: {ext}")
 
-            # Step 2: chunk — CPU bound, offload to thread
-            text_splitter = RecursiveCharacterTextSplitter(
-                chunk_size=600,
-                chunk_overlap=150,
+            # Step 2: token-based recursive chunking — CPU bound, offload to thread
+            text_splitter = RecursiveCharacterTextSplitter.from_tiktoken_encoder(
+                encoding_name="cl100k_base",
+                chunk_size=settings.chunk_size,
+                chunk_overlap=settings.chunk_overlap,
             )
             chunks = await asyncio.to_thread(text_splitter.split_documents, docs)
             

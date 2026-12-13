@@ -451,3 +451,25 @@ async def retrieve_from_document_impl(
 
     result = await retriever.similarity_search(query, k=top_n)
     return result
+
+
+async def retrieve_pages_from_document_impl(
+    document_ids: list[int],
+    db: AsyncSession,
+    start_page: int | list[int] | None = None,
+    end_page: int | None = None,
+):
+    """Tool: Search document via pageno. and return pages content."""
+
+    result = db.execute(
+        select(models.Chunk)
+        .where(models.Chunk.document_id.in_(document_ids),
+               models.Chunk.page_number >= start_page if isinstance(start_page, int) else True,
+               models.Chunk.page_number <= end_page if isinstance(end_page, int) else True)
+        .order_by(models.Chunk.chunk_index)
+    )
+
+    return await result.scalars().all() or []
+
+
+    

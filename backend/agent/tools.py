@@ -35,8 +35,20 @@ async def generate_quiz(query: str, num_questions: int = 5):
     raise RuntimeError("Tool schema only. Execute via generate_quiz_impl().")
 
 
+@tool
+async def retrieve_pages_from_document(
+    start_page: int | None = None,
+    end_page: int | None = None,
+    start_chunk_index: int | None = None,
+    end_chunk_index: int | None = None,
+):
+    """Read contiguous pages or chunk ranges from an uploaded document in reading order."""
+    raise RuntimeError("Tool schema only. Execute via retrieve_pages_from_document_impl().")
+
+
 TOOLS = [
     retrieve_from_document,
+    retrieve_pages_from_document,
     web_search,
     summarize_document,
     generate_quiz,
@@ -132,6 +144,39 @@ OPENAI_TOOL_SCHEMAS = [
                     },
                 },
                 "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "retrieve_pages_from_document",
+            "description": (
+                "Read contiguous pages (for PDFs) or chunk index ranges (for any file type) "
+                "from uploaded documents in sequential order. Use after searching to get full "
+                "context between two topics or across a page range."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "start_page": {
+                        "type": "integer",
+                        "description": "Starting 0-based page number (inclusive).",
+                    },
+                    "end_page": {
+                        "type": "integer",
+                        "description": "Ending 0-based page number (inclusive).",
+                    },
+                    "start_chunk_index": {
+                        "type": "integer",
+                        "description": "Starting sequential chunk index (inclusive).",
+                    },
+                    "end_chunk_index": {
+                        "type": "integer",
+                        "description": "Ending sequential chunk index (inclusive).",
+                    },
+                },
                 "additionalProperties": False,
             },
         },
@@ -458,18 +503,54 @@ async def retrieve_pages_from_document_impl(
     db: AsyncSession,
     start_page: int | list[int] | None = None,
     end_page: int | None = None,
-):
-    """Tool: Search document via pageno. and return pages content."""
+    start_chunk_index: int | None = None,
+    end_chunk_index: int | None = None,
+    max_chunks: int = 40,
+) -> dict:
+    """Tool: Read contiguous pages or chunk ranges from documents in reading order."""
+    if not document_ids or db is None:
+        return {"chunks": [], "sources": [], "used_vector_db": False}
 
-    result = db.execute(
+    conditions = [models.Chunk.document_id.in_(document_ids)]
+    if isinstance(start_page, list):
+        if start_page:
+            conditions.append(models.Chunk.page_number.in_(start_page))
+    elif isinstance(start_page, int):
+        conditions.append(models.Chunk.page_number >= start_page)
+
+    if isinstance(end_page, int):
+        conditions.append(models.Chunk.page_number <= end_page)
+    if isinstance(start_chunk_index, int):
+        conditions.append(models.Chunk.chunk_index >= start_chunk_index)
+    if isinstance(end_chunk_index, int):
+        conditions.append(models.Chunk.chunk_index <= end_chunk_index)
+
+    limit = max(1, min(max_chunks, 60))
+    result = await db.execute(
         select(models.Chunk)
-        .where(models.Chunk.document_id.in_(document_ids),
-               models.Chunk.page_number >= start_page if isinstance(start_page, int) else True,
-               models.Chunk.page_number <= end_page if isinstance(end_page, int) else True)
-        .order_by(models.Chunk.chunk_index)
+        .where(*conditions)
+        .order_by(models.Chunk.document_id, models.Chunk.chunk_index)
+        .limit(limit)
     )
+    rows = result.scalars().all()
 
-    return await result.scalars().all() or []
+    chunks = [
+        {
+            "chunk_id": chunk.chunk_id,
+            "page_label": chunk.page_number,
+            "chunk_index": chunk.chunk_index,
+            "document_id": chunk.document_id,
+            "source": chunk.source,
+            "text": chunk.page_content,
+        }
+        for chunk in rows
+        if chunk.page_content
+    ]
+    return {
+        "chunks": chunks,
+        "sources": _sources_from_chunks(chunks[:5]),
+        "used_vector_db": False,
+    }
 
 
     
